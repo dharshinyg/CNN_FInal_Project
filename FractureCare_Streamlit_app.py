@@ -1657,13 +1657,17 @@ def case_view(token):
 
 
 # ================================ RAG DOCUMENTATION ASSISTANT ================================
-# RAG is optional: if its PDF/dependencies/API key are unavailable, the main FractureCare app still runs.
-RAG_PDF_PATH = os.environ.get("RAG_PDF_PATH", "FractureCare_10_Page_RAG_Knowledge_Base.pdf")
-RAG_INDEX = None
-RAG_EMBED_MODEL = None
-RAG_CHUNKS = []
-RAG_CLIENT = None
-RAG_STATUS = "RAG is not initialized."
+RAG_PDF_PATH = os.environ.get(
+    "RAG_PDF_PATH",
+    "FractureCare_10_Page_RAG_Knowledge_Base.pdf"
+)
+
+if "RAG_INDEX" not in st.session_state:
+    st.session_state.RAG_INDEX = None
+    st.session_state.RAG_EMBED_MODEL = None
+    st.session_state.RAG_CHUNKS = []
+    st.session_state.RAG_CLIENT = None
+    st.session_state.RAG_STATUS = "RAG is not initialized."
 
 
 def load_rag_pdf(pdf_path):
@@ -1693,7 +1697,6 @@ def create_rag_chunks(full_text, chunksize=500, overlap=100):
 
 
 def initialize_rag():
-    global RAG_INDEX, RAG_EMBED_MODEL, RAG_CHUNKS, RAG_CLIENT, RAG_STATUS
     try:
         import faiss
         from sentence_transformers import SentenceTransformer
@@ -1715,39 +1718,76 @@ def initialize_rag():
         vector_index = faiss.IndexFlatIP(vectors.shape[1])
         vector_index.add(vectors)
 
-        RAG_INDEX = vector_index
-        RAG_EMBED_MODEL = embed_model
-        RAG_CHUNKS = chunks
-        RAG_CLIENT = Groq(api_key=api_key)
-        RAG_STATUS = f"Ready — documentation loaded and indexed ({len(chunks)} chunks)."
+        st.session_state.RAG_INDEX = vector_index
+        st.session_state.RAG_EMBED_MODEL = embed_model
+        st.session_state.RAG_CHUNKS = chunks
+        st.session_state.RAG_CLIENT = Groq(api_key=api_key)
+        
+        st.session_state.RAG_STATUS = (
+            f"Ready — documentation loaded and indexed ({len(chunks)} chunks)."
+        )
     except Exception as exc:
-        RAG_INDEX = None
-        RAG_EMBED_MODEL = None
-        RAG_CHUNKS = []
-        RAG_CLIENT = None
-        RAG_STATUS = f"RAG unavailable: {type(exc).__name__}: {exc}"
+        st.session_state.RAG_INDEX = None
+        st.session_state.RAG_EMBED_MODEL = None
+        st.session_state.RAG_CHUNKS = []
+        st.session_state.RAG_CLIENT = None
+    
+        st.session_state.RAG_STATUS = (
+            f"RAG unavailable: {type(exc).__name__}: {exc}"
+        )
 
 
 def retrieve_rag_content(question, num_chunks=3):
-    if RAG_INDEX is None or RAG_EMBED_MODEL is None:
-        raise RuntimeError(RAG_STATUS)
+
+    if (
+        st.session_state.RAG_INDEX is None
+        or st.session_state.RAG_EMBED_MODEL is None
+    ):
+        raise RuntimeError(st.session_state.RAG_STATUS)
+
     import faiss
-    query_vector = RAG_EMBED_MODEL.encode([question], convert_to_numpy=True)
+
+    query_vector = st.session_state.RAG_EMBED_MODEL.encode(
+        [question],
+        convert_to_numpy=True
+    )
+
     query_vector = np.asarray(query_vector, dtype=np.float32)
+
     faiss.normalize_L2(query_vector)
-    _, indices = RAG_INDEX.search(query_vector, min(num_chunks, len(RAG_CHUNKS)))
-    return "\n\n".join(RAG_CHUNKS[i] for i in indices[0] if i >= 0)
+
+    chunks = st.session_state.RAG_CHUNKS
+
+    _, indices = st.session_state.RAG_INDEX.search(
+        query_vector,
+        min(num_chunks, len(chunks))
+    )
+
+    return "\n\n".join(
+        chunks[i] for i in indices[0] if i >= 0
+    )
 
 
 def answer_rag_question(question):
+
     if not question or not str(question).strip():
         return "Please enter a question about the FractureCare documentation."
-    if RAG_CLIENT is None:
-        return f"**RAG is not ready.**\n\n{RAG_STATUS}"
+
+    if st.session_state.RAG_CLIENT is None:
+        return (
+            f"**RAG is not ready.**\n\n"
+            f"{st.session_state.RAG_STATUS}"
+        )
+
     try:
-        background = retrieve_rag_content(str(question).strip(), num_chunks=3)
+        background = retrieve_rag_content(
+            str(question).strip(),
+            num_chunks=3
+        )
+
         if not background.strip():
             return "Information Missing — no relevant documentation content was retrieved."
+
         prompt = (
             "You are a professional AI assistant. Answer the user's question using ONLY the "
             "document background below. Do not invent, assume, or add outside facts. "
@@ -1755,15 +1795,19 @@ def answer_rag_question(question):
             "Document Background:\n" + background +
             "\n\nUser Question: " + str(question).strip() + "\nAnswer:"
         )
-        response = RAG_CLIENT.chat.completions.create(
+
+        response = st.session_state.RAG_CLIENT.chat.completions.create(
             model="openai/gpt-oss-120b",
-            messages=[{"role": "user", "content": prompt}],
+            messages=[
+                {"role": "user", "content": prompt}
+            ],
             temperature=0.3,
         )
+
         return response.choices[0].message.content or "Information Missing."
+
     except Exception as exc:
         return f"**RAG error:** {type(exc).__name__}: {exc}"
-
 
 # RAG is initialized on demand from the Streamlit interface.
 
@@ -2019,7 +2063,7 @@ with tabs[9]:
     if st.button("Initialize documentation assistant"):
         with st.spinner("Loading PDF and building the retrieval index..."):
             initialize_rag()
-        st.info(RAG_STATUS)
+        st.info(st.session_state.RAG_STATUS)
     question = st.text_area("Ask a question about the project documentation")
     if st.button("Ask documentation"):
         st.markdown(answer_rag_question(question))
