@@ -1654,7 +1654,7 @@ def case_view(token):
 
 # ================================ RAG DOCUMENTATION ASSISTANT ================================
 # RAG is optional: if its PDF/dependencies/API key are unavailable, the main FractureCare app still runs.
-RAG_PDF_PATH = os.environ.get("RAG_PDF_PATH", os.path.join("assets", "FractureCare_RAG_Project_Documentation.pdf"))
+RAG_PDF_PATH = os.environ.get("RAG_PDF_PATH", "FractureCare_Knowledge_Base.pdf")
 RAG_INDEX = None
 RAG_EMBED_MODEL = None
 RAG_CHUNKS = []
@@ -1777,7 +1777,7 @@ st.markdown("""
 
 c1, c2 = st.columns([1, 5])
 with c1:
-    logo_path = os.path.join("assets", "college_logo.webp")
+    logo_path = "college_logo.jpg"
     if os.path.exists(logo_path):
         st.image(logo_path, width=105)
 with c2:
