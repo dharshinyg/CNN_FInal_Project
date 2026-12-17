@@ -43,8 +43,8 @@ def setting(name, default=""):
 HF_REPO_ID = setting("HF_REPO_ID", "Dharshiny1903/FinalProject")
 HF_TOKEN = setting("HF_TOKEN", "")
 
-HF_MODEL1_FILE = setting("HF_MODEL1_FILE", "bone_fracturedharsh.h5")
-HF_MODEL2_FILE = setting("HF_MODEL2_FILE", "bone_fractureharini.h5")
+HF_MODEL1_FILE = setting("HF_MODEL1_FILE", "bone_fractureharini.h5")
+HF_MODEL2_FILE = setting("HF_MODEL2_FILE", "bone_fracturedharsh.h5")
 HF_MODEL3_FILE = setting("HF_MODEL3_FILE", "bone_fracturedharshbin.h5")
 
 @st.cache_resource(show_spinner="Downloading and loading FractureCare AI models from Hugging Face...")
