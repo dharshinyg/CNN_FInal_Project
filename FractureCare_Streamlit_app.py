@@ -1658,7 +1658,7 @@ def case_view(token):
 
 # ================================ RAG DOCUMENTATION ASSISTANT ================================
 # RAG is optional: if its PDF/dependencies/API key are unavailable, the main FractureCare app still runs.
-RAG_PDF_PATH = os.environ.get("RAG_PDF_PATH", "FractureCare_Knowledge_Base.pdf")
+RAG_PDF_PATH = os.environ.get("RAG_PDF_PATH", "FractureCare_10_Page_RAG_Knowledge_Base.pdf")
 RAG_INDEX = None
 RAG_EMBED_MODEL = None
 RAG_CHUNKS = []
