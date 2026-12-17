@@ -1,6 +1,7 @@
 # FractureCare — standalone Streamlit application
 # Models are downloaded from a Hugging Face Hub repository.
 import os, sys, io, uuid, json, base64, sqlite3, smtplib, math, html, traceback, secrets, urllib.parse
+os.environ["TF_USE_LEGACY_KERAS"] = "1"
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from email.message import EmailMessage
