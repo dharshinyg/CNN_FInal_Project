@@ -1,12 +1,15 @@
+
 streamlit==1.41.1
 tensorflow==2.16.1
-keras==3.8.0
+tf-keras==2.16.0
 numpy==1.26.4
 pyarrow==14.0.2
 pandas==2.2.3
 Pillow==11.0.0
 huggingface_hub==0.27.1
 requests==2.32.3
+urllib3==2.2.3
+charset-normalizer==3.4.0
 PyYAML==6.0.2
 reportlab==4.2.5
 qrcode[pil]==8.0
