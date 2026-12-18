@@ -41,6 +41,17 @@ def setting(name, default=""):
 # ---------- Hugging Face model configuration ----------
 # Lines 41–45
 
+print("TensorFlow version:", tf.__version__)
+print("Keras version:", tf.keras.__version__)
+
+import h5py
+
+for path in paths:
+    with h5py.File(path, "r") as f:
+        print("\nModel:", path)
+        print("Keras version used to save:", f.attrs.get("keras_version"))
+        print("Backend:", f.attrs.get("backend"))
+
 HF_REPO_ID = setting("HF_REPO_ID", "Dharshiny1903/FinalProject")
 HF_TOKEN = setting("HF_TOKEN", "")
 
