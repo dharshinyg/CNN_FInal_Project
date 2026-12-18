@@ -1,14 +1,83 @@
-# FractureCare — standalone Streamlit application
-# Models are downloaded from a Hugging Face Hub repository.
-import os, sys, io, uuid, json, base64, sqlite3, smtplib, math, html, traceback, secrets, urllib.parse
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
-from email.message import EmailMessage
 
-import numpy as np
-import requests
-import yaml
-import tensorflow as tf
+Continued from your past chat
+where will the version be printed in manage app?
+Yes! You can find it in your Streamlit Manage app → Logs.
+
+Follow these steps:
+
+Open your deployed FractureCare app.
+
+Click Manage app (bottom-right corner).
+
+Open the Logs section.
+
+Look for the latest app startup logs.
+
+Search for these printed lines:
+
+TensorFlow version: ...
+Keras version: ...
+TensorFlow Keras version: ...
+GlorotUniform signature: ...
+They should appear after the app restarts and executes the code you added.
+
+Note: If you don't see them, refresh the Logs section and check the latest logs.
+
+Send me those four outputs. I'll use them to give you the exact correction.
+
+[15:27:04] 🐍 Python dependencies were installed from /mount/src/cnn_final_project/requirements.txt using uv.
+
+
+[15:27:04] 📦 Processed dependencies!
+
+
+  Stopping...
+
+
+/home/adminuser/venv/lib/python3.11/site-packages/requests/__init__.py:113: RequestsDependencyWarning: urllib3 (2.2.3) or chardet (7.7.0)/charset_normalizer (3.4.0) doesn't match a supported version!
+
+
+  warnings.warn(
+
+
+
+
+[15:27:08] 🔄 Updated app!
+
+
+2026-12-18 15:27:13.780290: I external/local_tsl/tsl/cuda/cudart_stub.cc:32] Could not find cuda drivers on your machine, GPU will not be used.
+
+
+2026-12-18 15:27:13.783855: I external/local_tsl/tsl/cuda/cudart_stub.cc:32] Could not find cuda drivers on your machine, GPU will not be used.
+
+
+2026-12-18 15:27:13.830517: I tensorflow/core/platform/cpu_feature_guard.cc:210] This TensorFlow binary is optimized to use available CPU instructions in performance-critical operations.
+
+
+To enable the following instructions: AVX2 FMA, in other operations, rebuild TensorFlow with the appropriate compiler flags.
+
+
+2026-12-18 15:27:17.013590: W tensorflow/compiler/tf2tensorrt/utils/py_utils.cc:38] TF-TRT Warning: Could not find TensorRT
+
+
+[15:29:38] 🐙 Pulling code changes from Github...
+
+
+[15:29:38] 📦 Processing dependencies...
+
+
+[15:29:38] 📦 Processed dependencies!
+
+
+[15:29:40] 🔄 Updated app!
+
+These logs show that Streamlit restarted, but the four version details are missing.
+
+That means we haven't received the output from the diagnostic code yet.
+
+Please check one thing
+Did you add this code immediately after import tensorflow as tf in FractureCare_Streamlit_app.py?
+
 import keras
 import inspect
 
@@ -17,6 +86,100 @@ print("Keras version:", keras.__version__)
 print("TensorFlow Keras version:", tf.keras.version())
 print("GlorotUniform signature:",
       inspect.signature(keras.initializers.GlorotUniform))
+
+If yes:
+
+Check that you committed and pushed the updated Python file to GitHub.
+
+Wait for Streamlit to restart.
+
+Open Manage app → Logs and scroll to the newest startup messages.
+
+Send me the new logs containing TensorFlow version and Keras version.
+
+Don't modify anything else yet.
+
+
+Pasted text(3).txt
+Document
+this was my last perfectly running model without heatmap being visible but imported 
+
+requirements.txt
+streamlit==1.41.1
+tensorflow==2.16.1
+tf-keras==2.16.0
+numpy==1.26.4
+pyarrow==14.0.2
+pandas==2.2.3
+Pillow==11.0.0
+huggingface_hub==0.27.1
+requests==2.32.3
+urllib3==2.2.3
+charset-normalizer==3.4.0
+PyYAML==6.0.2
+reportlab==4.2.5
+qrcode[pil]==8.0
+gTTS==2.5.4
+matplotlib==3.9.3
+pypdf==5.1.0
+faiss-cpu==1.8.0.post1
+sentence-transformers==3.3.1
+groq==0.13.1
+Got it. This is important because you've shared the last known working configuration. We should use it as our baseline instead of continuing to experiment with Keras versions.
+
+I inspected your uploaded Python file. It contains:
+
+Line 4: os.environ["TF_USE_LEGACY_KERAS"] = "1"
+
+Line 12: import tensorflow as tf
+
+Line 58: Loads all three H5 models using tf.keras.models.load_model(path, compile=False).
+
+These are consistent with your original TensorFlow 2.16.1 + tf-keras 2.16.0 setup.
+
+What I recommend now
+1. Restore your original requirements.txt exactly as you pasted it.
+
+In particular, restore:
+
+tensorflow==2.16.1
+tf-keras==2.16.0
+Do not use keras==3.12.0 for this restoration.
+
+2. Restore line 4 in your Python file:
+
+os.environ["TF_USE_LEGACY_KERAS"] = "1"
+
+Keep it before the TensorFlow import.
+
+3. Keep the original model-loading code at line 58:
+
+loaded = [tf.keras.models.load_model(path, compile=False) for path in paths]
+
+4. Leave the heatmap and all other app features untouched.
+
+One important question
+Did these exact three Hugging Face H5 models successfully load and give predictions in this original configuration?
+
+If yes, we have a known-working combination to restore, and we should investigate only what changed since that working deployment.
+
+You’re out of attachments for now. Start a free Plus trial for more, or try again tomorrow after 8:26 PM.
+
+
+
+
+# FractureCare — standalone Streamlit application
+# Models are downloaded from a Hugging Face Hub repository.
+import os, sys, io, uuid, json, base64, sqlite3, smtplib, math, html, traceback, secrets, urllib.parse
+os.environ["TF_USE_LEGACY_KERAS"] = "1"
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+from email.message import EmailMessage
+
+import numpy as np
+import requests
+import yaml
+import tensorflow as tf
 import streamlit as st
 from PIL import Image, ImageDraw
 from reportlab.lib.pagesizes import A4
@@ -47,6 +210,7 @@ def setting(name, default=""):
 
 # ---------- Hugging Face model configuration ----------
 # Lines 41–45
+
 HF_REPO_ID = setting("HF_REPO_ID", "Dharshiny1903/FinalProject")
 HF_TOKEN = setting("HF_TOKEN", "")
 
@@ -95,78 +259,21 @@ BINARY_CLASS_0_LABEL = setting("BINARY_CLASS_0_LABEL", "Normal")
 BINARY_CLASS_1_LABEL = setting("BINARY_CLASS_1_LABEL", "Fractured")
 BINARY_THRESHOLD = float(setting("BINARY_THRESHOLD", "0.50"))
 
-# ---------- FRACATLAS LOCALIZATION + GRAD-CAM HEATMAP ----------
-# This reproduces the setup performed in the notebook setup cell:
-# clone the FracAtlas source, install its [serve] dependencies, download
-# the pretrained weights, and load FracturePipeline on CPU.
-@st.cache_resource(show_spinner="Setting up FracAtlas localization and Grad-CAM heatmap...")
-def load_fracatlas_pipeline():
-    import subprocess
-    import importlib
-    from huggingface_hub import snapshot_download
-
+# Optional FracAtlas localization package. It is independent of the three H5 classifiers.
+hf_pipeline = None
+try:
     repo_dir = os.path.join("assets", "fracatlas-fracture-detection")
     model_dir = os.path.join("assets", "fracdet_models")
     config_path = os.path.join(repo_dir, "configs", "serve.yaml")
-    src_dir = os.path.join(repo_dir, "src")
-    os.makedirs("assets", exist_ok=True)
-
-    # Download the same repository used by the notebook, only if it is absent.
-    if not os.path.isfile(os.path.join(repo_dir, "pyproject.toml")):
-        subprocess.run(
-            [
-                "git", "clone",
-                "https://github.com/Akinchan-Jain-7/fracatlas-fracture-detection.git",
-                repo_dir,
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-
-    if not os.path.isfile(config_path) or not os.path.isdir(os.path.join(src_dir, "fracdet")):
-        raise FileNotFoundError(
-            "FracAtlas repository setup is incomplete; configs/serve.yaml or src/fracdet is missing."
-        )
-
-    # Match the notebook's installation command and make src/fracdet importable.
-    subprocess.run(
-        [
-            sys.executable, "-m", "pip", "install", "-e",
-            f"{repo_dir}[serve]", "huggingface_hub",
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    if src_dir not in sys.path:
-        sys.path.insert(0, src_dir)
-    importlib.invalidate_caches()
-
-    # Download the exact pretrained localization weights used in the notebook.
-    if not os.path.isdir(model_dir) or not os.listdir(model_dir):
-        os.makedirs(model_dir, exist_ok=True)
-        snapshot_download(
-            repo_id="akinchanJain7/fracture-detection-model",
-            local_dir=model_dir,
-        )
-
-    from fracdet.serve.pipeline import FracturePipeline
-    with open(config_path, "r", encoding="utf-8") as config_file:
-        hf_config = yaml.safe_load(config_file)
-
-    return FracturePipeline.from_dir(model_dir, cfg=hf_config, device="cpu")
-
-
-try:
-    hf_pipeline = load_fracatlas_pipeline()
-    print("[ready] FracAtlas localization and Grad-CAM heatmap pipeline loaded.")
+    if os.path.isdir(repo_dir) and os.path.isdir(model_dir) and os.path.isfile(config_path):
+        if repo_dir not in sys.path:
+            sys.path.append(repo_dir)
+        from fracdet.serve.pipeline import FracturePipeline
+        with open(config_path, "r", encoding="utf-8") as config_file:
+            hf_config = yaml.safe_load(config_file)
+        hf_pipeline = FracturePipeline.from_dir(model_dir, cfg=hf_config, device="cpu")
 except Exception as localization_error:
-    hf_pipeline = None
-    print(
-        "FracAtlas localization / heatmap unavailable: "
-        f"{type(localization_error).__name__}: {localization_error}"
-    )
+    print(f"Optional FracAtlas localization unavailable: {localization_error}")
 
 # Store app data in a local folder. Streamlit Community Cloud local disk is ephemeral;
 # use a persistent external database/object store before real patient deployment.
