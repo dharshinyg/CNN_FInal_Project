@@ -851,7 +851,11 @@ def localization_only(img):
 IST = ZoneInfo("Asia/Kolkata")
 HEADERS = {"User-Agent": "FractureCare-student-project/1.0 (set-your-email-here)"}
 GOOGLE_KEY = setting("GOOGLE_MAPS_API_KEY")
-OVERPASS_URLS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
+OVERPASS_URLS = [
+    "https://overpass.private.coffee/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass-api.de/api/interpreter"
+]
 
 # {"doctor": "Dr. Name", "hospital": "Exact name", "speciality": "General / Trauma",
 #  "slots": [("Mon","10:00","13:00")], "phone": "+91-XXXXXXXXXX"}
