@@ -17,3 +17,7 @@ pypdf==5.1.0
 faiss-cpu==1.8.0.post1
 sentence-transformers==3.3.1
 groq==0.13.1
+
+# FracAtlas localization + Grad-CAM dependencies
+# fracdet's pyproject installs compatible torch, torchvision, timm and sklearn deps.
+fracdet @ git+https://github.com/Akinchan-Jain-7/fracatlas-fracture-detection.git
