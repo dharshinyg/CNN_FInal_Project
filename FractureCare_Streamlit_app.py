@@ -1,6 +1,6 @@
 # FractureCare — standalone Streamlit application
 # Models are downloaded from a Hugging Face Hub repository.
-import os, sys, io, uuid, json, base64, sqlite3, smtplib, math, html, traceback, secrets, urllib.parse
+import os, sys, io, uuid, json, base64, sqlite3, smtplib, math, html, traceback, secrets, urllib.parse, shutil
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from email.message import EmailMessage
@@ -24,7 +24,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
-from huggingface_hub import hf_hub_download
+from huggingface_hub import hf_hub_download, snapshot_download
 
 st.set_page_config(page_title="FractureCare", page_icon="🦴", layout="wide")
 
@@ -88,21 +88,68 @@ BINARY_CLASS_0_LABEL = setting("BINARY_CLASS_0_LABEL", "Normal")
 BINARY_CLASS_1_LABEL = setting("BINARY_CLASS_1_LABEL", "Fractured")
 BINARY_THRESHOLD = float(setting("BINARY_THRESHOLD", "0.50"))
 
-# Optional FracAtlas localization package. It is independent of the three H5 classifiers.
+# ---------- FRACATLAS LOCALIZATION + GRAD-CAM ----------
+# The fracdet package is installed by requirements.txt. The two evaluated
+# checkpoints are downloaded from Hugging Face and verified by FracturePipeline
+# against the SHA-256 hashes and provenance in configs/serve.yaml.
+FRACATLAS_HF_REPO = setting(
+    "FRACATLAS_HF_REPO", "akinchanJain7/fracture-detection-model"
+)
+FRACATLAS_CLASSIFIER_FILE = "classifier_convnext_tiny_s44.pt"
+FRACATLAS_DETECTOR_FILE = "detector_s42_best.pt"
+FRACATLAS_CONFIG_URL = (
+    "https://raw.githubusercontent.com/Akinchan-Jain-7/"
+    "fracatlas-fracture-detection/main/configs/serve.yaml"
+)
+FRACATLAS_ASSET_DIR = setting("FRACATLAS_ASSET_DIR", "assets/fracatlas")
+FRACATLAS_MODEL_DIR = os.path.join(FRACATLAS_ASSET_DIR, "fracdet_models")
+FRACATLAS_CONFIG_PATH = os.path.join(FRACATLAS_ASSET_DIR, "serve.yaml")
+
+@st.cache_resource(show_spinner="Downloading and loading FracAtlas localization and Grad-CAM models...")
+def load_fracatlas_pipeline(repo_id, token, asset_dir):
+    """Download the official FracAtlas config/checkpoints and load fracdet once."""
+    # Import lazily so the three TensorFlow H5 models remain usable if the
+    # optional PyTorch package cannot be installed in the deployment runtime.
+    from fracdet.serve.pipeline import FracturePipeline
+
+    model_dir = os.path.join(asset_dir, "fracdet_models")
+    config_path = os.path.join(asset_dir, "serve.yaml")
+    os.makedirs(model_dir, exist_ok=True)
+
+    # Keep the exact two files expected by the official serve.yaml.
+    snapshot_download(
+        repo_id=repo_id,
+        allow_patterns=[FRACATLAS_CLASSIFIER_FILE, FRACATLAS_DETECTOR_FILE],
+        local_dir=model_dir,
+        token=token or None,
+    )
+
+    # Fetch the serving config from the same official source repository.
+    response = requests.get(FRACATLAS_CONFIG_URL, timeout=30)
+    response.raise_for_status()
+    config_text = response.text
+    if not config_text.strip():
+        raise RuntimeError("FracAtlas serve.yaml download returned an empty file.")
+    with open(config_path, "w", encoding="utf-8") as config_file:
+        config_file.write(config_text)
+
+    with open(config_path, "r", encoding="utf-8") as config_file:
+        fracatlas_config = yaml.safe_load(config_file)
+    if not isinstance(fracatlas_config, dict) or "classifier" not in fracatlas_config or "detector" not in fracatlas_config:
+        raise ValueError("Downloaded FracAtlas serve.yaml is missing classifier/detector configuration.")
+
+    # from_dir verifies checkpoint hashes and training provenance before loading.
+    return FracturePipeline.from_dir(model_dir, cfg=fracatlas_config, device="cpu")
+
 hf_pipeline = None
+FRACATLAS_LOAD_ERROR = None
 try:
-    repo_dir = os.path.join("assets", "fracatlas-fracture-detection")
-    model_dir = os.path.join("assets", "fracdet_models")
-    config_path = os.path.join(repo_dir, "configs", "serve.yaml")
-    if os.path.isdir(repo_dir) and os.path.isdir(model_dir) and os.path.isfile(config_path):
-        if repo_dir not in sys.path:
-            sys.path.append(repo_dir)
-        from fracdet.serve.pipeline import FracturePipeline
-        with open(config_path, "r", encoding="utf-8") as config_file:
-            hf_config = yaml.safe_load(config_file)
-        hf_pipeline = FracturePipeline.from_dir(model_dir, cfg=hf_config, device="cpu")
+    hf_pipeline = load_fracatlas_pipeline(
+        FRACATLAS_HF_REPO, HF_TOKEN, FRACATLAS_ASSET_DIR
+    )
 except Exception as localization_error:
-    print(f"Optional FracAtlas localization unavailable: {localization_error}")
+    FRACATLAS_LOAD_ERROR = f"{type(localization_error).__name__}: {localization_error}"
+    print(f"FracAtlas localization/Grad-CAM unavailable: {FRACATLAS_LOAD_ERROR}")
 
 # Store app data in a local folder. Streamlit Community Cloud local disk is ephemeral;
 # use a persistent external database/object store before real patient deployment.
@@ -333,49 +380,110 @@ def bodypart_table_md(summary):
     return "\n".join(rows)
 
 def analyze_fracture_location(img):
+    """Run the official FracAtlas classifier, Grad-CAM and Faster R-CNN detector."""
     if img is None:
         raise ValueError("Please upload an X-ray.")
     if hf_pipeline is None:
         return {
-            "probability": 0.0, "flagged": False, "threshold": 0.5,
-            "boxes": [], "heatmap_layer": "Unavailable", "timing_ms": 0,
-            "heatmap_png": None, "localization_available": False
+            "probability": 0.0,
+            "flagged": False,
+            "threshold": 0.096791435,
+            "boxes": [],
+            "heatmap_layer": "Unavailable",
+            "timing_ms": {},
+            "heatmap_png": None,
+            "localization_available": False,
+            "error": FRACATLAS_LOAD_ERROR or "FracAtlas pipeline is not loaded.",
         }
+
+    # The official API accepts raw JPEG/PNG bytes. Use PNG bytes so the image
+    # passed to FracAtlas is not altered by a lossy JPEG re-encode.
     buf = io.BytesIO()
     img.convert("RGB").save(buf, format="PNG")
     result = hf_pipeline.predict(buf.getvalue())
+    if not isinstance(result, dict):
+        raise TypeError("FracAtlas predict() did not return a dictionary.")
+
+    required = ("probability", "flagged", "threshold", "boxes", "heatmap_png", "heatmap_layer", "timing_ms")
+    missing = [key for key in required if key not in result]
+    if missing:
+        raise KeyError(f"FracAtlas result is missing required fields: {', '.join(missing)}")
+
     result["localization_available"] = True
+    result["error"] = None
     return result
+
+
 def draw_fracture_boxes(img, result):
-    out = img.convert("RGB").copy(); draw = ImageDraw.Draw(out); w, h = out.size
-    if result.get("flagged"):
-        for b in result.get("boxes", []):
-            x0, y0, x1, y1 = int(b["x0"]*w), int(b["y0"]*h), int(b["x1"]*w), int(b["y1"]*h)
-            draw.rectangle([x0, y0, x1, y1], outline="red", width=4)
-            draw.text((x0, max(0, y0 - 20)), f'{b["score"]:.2%}', fill="red")
+    """Draw FracAtlas normalized (0..1) boxes on a copy of the original X-ray."""
+    out = img.convert("RGB").copy()
+    draw = ImageDraw.Draw(out)
+    w, h = out.size
+    if result.get("localization_available") and result.get("flagged"):
+        for box in result.get("boxes", []):
+            try:
+                x0 = max(0, min(w - 1, round(float(box["x0"]) * w)))
+                y0 = max(0, min(h - 1, round(float(box["y0"]) * h)))
+                x1 = max(0, min(w - 1, round(float(box["x1"]) * w)))
+                y1 = max(0, min(h - 1, round(float(box["y1"]) * h)))
+                if x1 <= x0 or y1 <= y0:
+                    continue
+                score = float(box.get("score", 0.0))
+                draw.rectangle([x0, y0, x1, y1], outline=(255, 40, 40), width=max(3, round(min(w, h) / 180)))
+                label = f"Fracture region: {score:.1%}"
+                text_y = max(0, y0 - 22)
+                draw.text((x0, text_y), label, fill=(255, 40, 40), stroke_width=1, stroke_fill="white")
+            except (KeyError, TypeError, ValueError):
+                continue
     return out
 
+
 def generate_gradcam_overlay(img, result):
-    """Never crashes the analysis - falls back to the plain X-ray if heatmap can't be decoded."""
+    """Decode FracAtlas's base64 RGBA heatmap and blend it over the X-ray."""
+    heatmap_data = result.get("heatmap_png") if isinstance(result, dict) else None
+    if not heatmap_data:
+        return img.convert("RGB")
     try:
-        hm = result["heatmap_png"]
-        raw = hm if isinstance(hm, (bytes, bytearray)) else base64.b64decode(hm)
-        try:
-            heat = Image.open(io.BytesIO(raw))
-        except Exception:
-            heat = Image.open(io.BytesIO(base64.b64decode(raw)))
-        heat = heat.convert("RGBA")
-        orig = img.convert("RGBA")
-        heat = heat.resize(orig.size, Image.Resampling.BILINEAR)
-        return Image.alpha_composite(orig, heat).convert("RGB")
+        if isinstance(heatmap_data, str):
+            raw = base64.b64decode(heatmap_data, validate=True)
+        elif isinstance(heatmap_data, (bytes, bytearray)):
+            raw = bytes(heatmap_data)
+        else:
+            raise TypeError(f"Unsupported heatmap data type: {type(heatmap_data).__name__}")
+
+        with Image.open(io.BytesIO(raw)) as heat_image:
+            heat = heat_image.convert("RGBA")
+        original = img.convert("RGBA")
+        if heat.size != original.size:
+            heat = heat.resize(original.size, Image.Resampling.BILINEAR)
+        return Image.alpha_composite(original, heat).convert("RGB")
     except Exception as e:
         print("Grad-CAM overlay failed:", type(e).__name__, e)
         return img.convert("RGB")
 
 def loc_summary(r):
-    return {"Fracture Probability (%)": round(float(r["probability"]) * 100, 2), "Flagged": bool(r["flagged"]),
-            "Threshold": float(r["threshold"]), "Bounding Boxes": r["boxes"],
-            "Grad-CAM Layer": r["heatmap_layer"], "Processing Time": r["timing_ms"]}
+    timing = r.get("timing_ms") or {}
+    if isinstance(timing, dict):
+        timing_text = {
+            "Classifier + Grad-CAM (ms)": timing.get("classifier_and_heatmap", "N/A"),
+            "Faster R-CNN detector (ms)": timing.get("detector", "N/A"),
+        }
+    else:
+        timing_text = timing
+    summary = {
+        "Fracture Probability (%)": round(float(r.get("probability", 0.0)) * 100, 2),
+        "Flagged": bool(r.get("flagged", False)),
+        "Threshold (%)": round(float(r.get("threshold", 0.0)) * 100, 2),
+        "Bounding Boxes": r.get("boxes", []),
+        "Grad-CAM Layer": r.get("heatmap_layer", "Unavailable"),
+        "Processing Time": timing_text,
+        "Localization Available": bool(r.get("localization_available", False)),
+    }
+    if r.get("error"):
+        summary["Localization Error"] = r["error"]
+    if r.get("boxes_hidden_reason"):
+        summary["Bounding Box Note"] = "Boxes are only displayed when the FracAtlas classifier flags the X-ray."
+    return summary
 
 def run_dual_ai(img):
     pred, conf, probs = predict_image(img)
@@ -1842,7 +1950,13 @@ with c2:
 
 st.warning("Research demonstration only. AI outputs are not a medical diagnosis. A qualified orthopaedic professional must review all findings.")
 if hf_pipeline is None:
-    st.info("The optional FracAtlas localization pipeline is not configured. The three H5 classifiers can still run; localization and Grad-CAM-related outputs may show as unavailable.")
+    st.error(
+        "FracAtlas localization and Grad-CAM could not be loaded. "
+        "The three H5 classifiers and other FractureCare features remain available. "
+        f"Setup error: {FRACATLAS_LOAD_ERROR or 'Unknown initialization error'}"
+    )
+else:
+    st.success("FracAtlas localization, Faster R-CNN bounding boxes and Grad-CAM are loaded.")
 
 tabs = st.tabs([
     "Patient Registration", "Fracture Localization", "Patient History",
@@ -1870,9 +1984,12 @@ def show_analysis_result(result):
     st.json(hf_sum)
     col_a, col_b = st.columns(2)
     with col_a:
-        if box_img is not None: st.image(box_img, caption="Localization / bounding-box view", use_container_width=True)
+        if box_img is not None:
+            st.image(box_img, caption="FracAtlas Faster R-CNN localization / bounding-box view", use_container_width=True)
     with col_b:
-        if heat_img is not None: st.image(heat_img, caption="Grad-CAM / heatmap view", use_container_width=True)
+        if heat_img is not None:
+            heat_caption = "FracAtlas Grad-CAM heatmap overlay" if hf_sum.get("Localization Available") else "Grad-CAM unavailable — original X-ray shown"
+            st.image(heat_img, caption=heat_caption, use_container_width=True)
     if pdf_path and os.path.isfile(pdf_path):
         with open(pdf_path, "rb") as f:
             st.download_button("Download patient PDF report", f.read(), file_name=f"FractureCare_Patient_{pid}.pdf", mime="application/pdf")
@@ -1936,8 +2053,11 @@ with tabs[1]:
             st.subheader("Localization details"); st.json(loc_summary_result)
             st.subheader("Body-part model"); st.json(bp_summary)
             a, b = st.columns(2)
-            if box_img is not None: a.image(box_img, caption="Bounding-box view", use_container_width=True)
-            if heat_img is not None: b.image(heat_img, caption="Grad-CAM heatmap", use_container_width=True)
+            if box_img is not None:
+                a.image(box_img, caption="FracAtlas Faster R-CNN bounding-box view", use_container_width=True)
+            if heat_img is not None:
+                heat_caption = "FracAtlas Grad-CAM heatmap overlay" if loc_summary_result.get("Localization Available") else "Grad-CAM unavailable — original X-ray shown"
+                b.image(heat_img, caption=heat_caption, use_container_width=True)
         except Exception as e:
             st.error(f"{type(e).__name__}: {e}")
 
