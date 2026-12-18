@@ -89,21 +89,78 @@ BINARY_CLASS_0_LABEL = setting("BINARY_CLASS_0_LABEL", "Normal")
 BINARY_CLASS_1_LABEL = setting("BINARY_CLASS_1_LABEL", "Fractured")
 BINARY_THRESHOLD = float(setting("BINARY_THRESHOLD", "0.50"))
 
-# Optional FracAtlas localization package. It is independent of the three H5 classifiers.
-hf_pipeline = None
-try:
+# ---------- FRACATLAS LOCALIZATION + GRAD-CAM HEATMAP ----------
+# This reproduces the setup performed in the notebook setup cell:
+# clone the FracAtlas source, install its [serve] dependencies, download
+# the pretrained weights, and load FracturePipeline on CPU.
+@st.cache_resource(show_spinner="Setting up FracAtlas localization and Grad-CAM heatmap...")
+def load_fracatlas_pipeline():
+    import subprocess
+    import importlib
+    from huggingface_hub import snapshot_download
+
     repo_dir = os.path.join("assets", "fracatlas-fracture-detection")
     model_dir = os.path.join("assets", "fracdet_models")
     config_path = os.path.join(repo_dir, "configs", "serve.yaml")
-    if os.path.isdir(repo_dir) and os.path.isdir(model_dir) and os.path.isfile(config_path):
-        if repo_dir not in sys.path:
-            sys.path.append(repo_dir)
-        from fracdet.serve.pipeline import FracturePipeline
-        with open(config_path, "r", encoding="utf-8") as config_file:
-            hf_config = yaml.safe_load(config_file)
-        hf_pipeline = FracturePipeline.from_dir(model_dir, cfg=hf_config, device="cpu")
+    src_dir = os.path.join(repo_dir, "src")
+    os.makedirs("assets", exist_ok=True)
+
+    # Download the same repository used by the notebook, only if it is absent.
+    if not os.path.isfile(os.path.join(repo_dir, "pyproject.toml")):
+        subprocess.run(
+            [
+                "git", "clone",
+                "https://github.com/Akinchan-Jain-7/fracatlas-fracture-detection.git",
+                repo_dir,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+    if not os.path.isfile(config_path) or not os.path.isdir(os.path.join(src_dir, "fracdet")):
+        raise FileNotFoundError(
+            "FracAtlas repository setup is incomplete; configs/serve.yaml or src/fracdet is missing."
+        )
+
+    # Match the notebook's installation command and make src/fracdet importable.
+    subprocess.run(
+        [
+            sys.executable, "-m", "pip", "install", "-e",
+            f"{repo_dir}[serve]", "huggingface_hub",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    if src_dir not in sys.path:
+        sys.path.insert(0, src_dir)
+    importlib.invalidate_caches()
+
+    # Download the exact pretrained localization weights used in the notebook.
+    if not os.path.isdir(model_dir) or not os.listdir(model_dir):
+        os.makedirs(model_dir, exist_ok=True)
+        snapshot_download(
+            repo_id="akinchanJain7/fracture-detection-model",
+            local_dir=model_dir,
+        )
+
+    from fracdet.serve.pipeline import FracturePipeline
+    with open(config_path, "r", encoding="utf-8") as config_file:
+        hf_config = yaml.safe_load(config_file)
+
+    return FracturePipeline.from_dir(model_dir, cfg=hf_config, device="cpu")
+
+
+try:
+    hf_pipeline = load_fracatlas_pipeline()
+    print("[ready] FracAtlas localization and Grad-CAM heatmap pipeline loaded.")
 except Exception as localization_error:
-    print(f"Optional FracAtlas localization unavailable: {localization_error}")
+    hf_pipeline = None
+    print(
+        "FracAtlas localization / heatmap unavailable: "
+        f"{type(localization_error).__name__}: {localization_error}"
+    )
 
 # Store app data in a local folder. Streamlit Community Cloud local disk is ephemeral;
 # use a persistent external database/object store before real patient deployment.
