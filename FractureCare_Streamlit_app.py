@@ -9,6 +9,14 @@ import numpy as np
 import requests
 import yaml
 import tensorflow as tf
+import keras
+import inspect
+
+print("TensorFlow version:", tf.__version__)
+print("Keras version:", keras.__version__)
+print("TensorFlow Keras version:", tf.keras.version())
+print("GlorotUniform signature:",
+      inspect.signature(keras.initializers.GlorotUniform))
 import streamlit as st
 from PIL import Image, ImageDraw
 from reportlab.lib.pagesizes import A4
